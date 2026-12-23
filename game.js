@@ -4,6 +4,7 @@
 
   const scoreEl = document.getElementById("scoreValue");
   const streakEl = document.getElementById("streakValue");
+  const tempoEl = document.getElementById("tempoValue");
   const livesEl = document.getElementById("livesValue");
   const overlayEl = document.getElementById("overlay");
   const overlayTitleEl = document.getElementById("overlayTitle");
@@ -45,8 +46,10 @@
       weightT: 0.5, // 0 = left node, 1 = right node
       targetT: 0.5,
       dragging: false,
+      bpm: 105,
       phase: 0,
       angle: 0,
+      beatPulse: 0,
     },
     player: {
       x: W / 2,
@@ -94,8 +97,10 @@
     state.pendulum.weightT = 0.5;
     state.pendulum.targetT = 0.5;
     state.pendulum.dragging = false;
+    state.pendulum.bpm = 105;
     state.pendulum.phase = 0;
     state.pendulum.angle = 0;
+    state.pendulum.beatPulse = 0;
     state.player.x = W / 2;
     state.player.y = TERRACE_Y - state.player.h / 2;
     state.player.vx = 0;
@@ -111,6 +116,7 @@
   function syncHud() {
     scoreEl.textContent = String(state.score);
     streakEl.textContent = String(state.streak);
+    tempoEl.textContent = `${state.pendulum.bpm} BPM`;
     livesEl.textContent = String(state.lives);
   }
 
@@ -179,8 +185,19 @@
       pend.targetT = Math.max(0, Math.min(1, pend.targetT + weightDir * dt * 0.85));
     }
     pend.weightT += (pend.targetT - pend.weightT) * Math.min(1, dt * 14);
-    const tempo = 1.6 + pend.weightT * 2.4;
-    pend.phase += tempo * dt;
+    pend.bpm = Math.round(60 + pend.weightT * 90);
+    tempoEl.textContent = `${pend.bpm} BPM`;
+
+    // Advance phase in sync with BPM (1 beat = PI radians)
+    const prevBeat = Math.floor(pend.phase / Math.PI);
+    const omega = (pend.bpm / 60) * Math.PI;
+    pend.phase += omega * dt;
+    const currBeat = Math.floor(pend.phase / Math.PI);
+    if (currBeat !== prevBeat) {
+      pend.beatPulse = 1;
+    } else {
+      pend.beatPulse = Math.max(0, pend.beatPulse - dt * 4.5);
+    }
     pend.angle = Math.sin(pend.phase) * 0.35;
 
     // Update movable platforms in sync with the jade metronome's phase
@@ -493,11 +510,12 @@
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
-      // Rhythmic jade core indicator on movable platforms
+      // Rhythmic jade core indicator on movable platforms (pulses on beat)
       if (plat.moveX !== 0 || plat.moveY !== 0) {
-        ctx.fillStyle = "rgba(217, 180, 102, 0.85)";
+        const pulseR = 3 + state.pendulum.beatPulse * 2.5;
+        ctx.fillStyle = state.pendulum.beatPulse > 0.2 ? "#7ee0ba" : "rgba(217, 180, 102, 0.85)";
         ctx.beginPath();
-        ctx.arc(plat.x + plat.w / 2, plat.y + plat.h / 2 + 1, 3, 0, Math.PI * 2);
+        ctx.arc(plat.x + plat.w / 2, plat.y + plat.h / 2 + 1, pulseR, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
