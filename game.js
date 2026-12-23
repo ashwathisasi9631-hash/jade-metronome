@@ -51,6 +51,7 @@
     score: 0,
     level: 1,
     level1Completed: false,
+    level2Completed: false,
     elapsed: 0,
     streak: 0,
     lives: 3,
@@ -110,6 +111,7 @@
     state.score = 0;
     state.level = 1;
     state.level1Completed = false;
+    state.level2Completed = false;
     state.elapsed = 0;
     state.streak = 0;
     state.lives = 3;
@@ -165,6 +167,18 @@
         "Level 1 Complete",
         `You mastered the two-node jade metronome in <strong>${formatTime(state.elapsed)}</strong>!<br/>Prepare for the <strong>Level 2 Imperial Garden Finale</strong>.`,
         "Enter Level 2"
+      );
+    }
+
+    if (state.mode === "playing" && !state.level2Completed && state.score >= 250) {
+      state.level2Completed = true;
+      state.mode = "gameover";
+      pauseBtn.disabled = true;
+      setOverlay(
+        true,
+        "Imperial Harmony Restored",
+        `Victory! You mastered the Jade Metronome in <strong>${formatTime(state.elapsed)}</strong> with a score of <strong>${state.score}</strong>.`,
+        "Play Again"
       );
     }
   }
