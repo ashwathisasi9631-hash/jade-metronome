@@ -86,8 +86,10 @@
       facing: 1,
       scaleX: 1,
       scaleY: 1,
+      invulnTimer: 0,
     },
     orbs: [],
+    counterweights: [],
     petals: [],
     ripples: [],
   };
@@ -114,7 +116,9 @@
     state.spawnTimer = 0.45;
     state.spawnInterval = 1.15;
     state.orbs = [];
+    state.counterweights = [];
     state.ripples = [];
+    state.player.invulnTimer = 0;
     state.pendulum.weightT = 0.5;
     state.pendulum.targetT = 0.5;
     state.pendulum.dragging = false;
@@ -204,6 +208,17 @@
     });
   }
 
+  function spawnCounterweight() {
+    const fromLeft = Math.random() < 0.5;
+    state.counterweights.push({
+      x: fromLeft ? PLAY_LEFT + 20 : PLAY_RIGHT - 20,
+      y: 155 + Math.random() * (TERRACE_Y - 210),
+      vx: (fromLeft ? 1 : -1) * (120 + Math.random() * 65),
+      r: 17,
+      crack: 0.4 + Math.random() * 0.6,
+      rot: 0,
+    });
+  }
   function addRipple(x, y, color) {
     state.ripples.push({ x, y, r: 6, maxR: 42, alpha: 0.85, color });
   }
@@ -265,6 +280,7 @@
     }
 
     const p = state.player;
+    p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     const prevBottom = p.y + p.h / 2;
 
     // Smooth horizontal movement with acceleration & friction
@@ -350,13 +366,52 @@
     p.scaleX += (1 - p.scaleX) * Math.min(1, dt * 14);
     p.scaleY += (1 - p.scaleY) * Math.min(1, dt * 14);
 
-    // Spawn orbs
+    // Spawn orbs (and cracking stone counterweights in Level 2+)
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
       spawnOrb();
+      if (state.level >= 2 && state.counterweights.length < 3 && Math.random() < 0.45) {
+        spawnCounterweight();
+      }
       const minInterval = state.level >= 2 ? 0.42 : 0.55;
       state.spawnInterval = Math.max(minInterval, 1.15 - state.score * 0.006);
       state.spawnTimer = state.spawnInterval;
+    }
+
+    // Update cracking stone counterweights & player collision
+    for (let i = state.counterweights.length - 1; i >= 0; i--) {
+      const cw = state.counterweights[i];
+      cw.x += cw.vx * dt;
+      cw.rot += dt * (cw.vx > 0 ? 2.4 : -2.4);
+
+      if (cw.x < PLAY_LEFT - 30 || cw.x > PLAY_RIGHT + 30) {
+        state.counterweights.splice(i, 1);
+        continue;
+      }
+
+      if (p.invulnTimer <= 0) {
+        const hitX = Math.abs(cw.x - p.x) <= p.w * 0.45 + cw.r * 0.8;
+        const hitY = Math.abs(cw.y - p.y) <= p.h * 0.45 + cw.r * 0.8;
+        if (hitX && hitY) {
+          p.invulnTimer = 1.2;
+          state.streak = 0;
+          state.lives -= 1;
+          addRipple(cw.x, cw.y, "#e06c6c");
+          state.counterweights.splice(i, 1);
+          syncHud();
+
+          if (state.lives <= 0) {
+            state.mode = "gameover";
+            pauseBtn.disabled = true;
+            setOverlay(
+              true,
+              "Harmony Broken",
+              `Final Score: <strong>${state.score}</strong>. Return to the jade garden and try again.`,
+              "Play Again"
+            );
+          }
+        }
+      }
     }
 
     // Update orbs & collisions
@@ -644,6 +699,44 @@
     }
   }
 
+  function drawCounterweights() {
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * 8);
+    for (const cw of state.counterweights) {
+      ctx.save();
+      ctx.translate(cw.x, cw.y);
+
+      // Danger indicator ring
+      ctx.strokeStyle = `rgba(224, 108, 108, ${0.35 + pulse * 0.45})`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, cw.r + 5 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating stone block
+      ctx.rotate(cw.rot);
+      ctx.fillStyle = "#3a403d";
+      ctx.strokeStyle = "#e06c6c";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-cw.r, -cw.r, cw.r * 2, cw.r * 2, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Glowing crack lines
+      ctx.strokeStyle = "#f29d79";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-cw.r * 0.6, -cw.r * 0.5);
+      ctx.lineTo(0, -cw.r * 0.1);
+      ctx.lineTo(cw.r * 0.5, cw.r * 0.6);
+      ctx.moveTo(0, -cw.r * 0.1);
+      ctx.lineTo(-cw.r * 0.4, cw.r * 0.5);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   function drawRipples() {
     for (const rp of state.ripples) {
       ctx.save();
@@ -714,6 +807,43 @@
     ctx.restore();
   }
 
+  function drawSpotlight() {
+    if (state.level < 2 || state.mode !== "playing") return;
+
+    const originX = W / 2;
+    const originY = 36;
+    const sweepAngle = Math.PI / 2 + Math.sin(state.time * 0.75) * 0.62;
+    const coneHalf = 0.28;
+    const reach = H * 1.15;
+
+    const x1 = originX + Math.cos(sweepAngle - coneHalf) * reach;
+    const y1 = originY + Math.sin(sweepAngle - coneHalf) * reach;
+    const x2 = originX + Math.cos(sweepAngle + coneHalf) * reach;
+    const y2 = originY + Math.sin(sweepAngle + coneHalf) * reach;
+
+    ctx.save();
+    // Darken everything outside the rotating spotlight cone
+    ctx.fillStyle = "rgba(8, 14, 12, 0.68)";
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.closePath();
+    ctx.fill("evenodd");
+
+    // Subtle jade-gold beam edge
+    ctx.strokeStyle = "rgba(217, 180, 102, 0.22)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(x1, y1);
+    ctx.moveTo(originX, originY);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function render() {
     drawSkyAndMountains();
     drawDecorativeStructures();
@@ -723,7 +853,9 @@
     drawPetals();
     drawRipples();
     drawOrbs();
+    drawCounterweights();
     drawPlayer();
+    drawSpotlight();
   }
 
   let lastTime = performance.now();
