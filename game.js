@@ -3,6 +3,8 @@
   const ctx = canvas.getContext("2d");
 
   const scoreEl = document.getElementById("scoreValue");
+  const levelEl = document.getElementById("levelValue");
+  const timerEl = document.getElementById("timerValue");
   const streakEl = document.getElementById("streakValue");
   const tempoEl = document.getElementById("tempoValue");
   const livesEl = document.getElementById("livesValue");
@@ -36,6 +38,9 @@
   const state = {
     mode: "menu", // "menu" | "playing" | "paused" | "gameover"
     score: 0,
+    level: 1,
+    level1Completed: false,
+    elapsed: 0,
     streak: 0,
     lives: 3,
     time: 0,
@@ -89,6 +94,9 @@
 
   function resetGame() {
     state.score = 0;
+    state.level = 1;
+    state.level1Completed = false;
+    state.elapsed = 0;
     state.streak = 0;
     state.lives = 3;
     state.spawnTimer = 0.45;
@@ -115,11 +123,33 @@
     syncHud();
   }
 
+  function formatTime(seconds) {
+    const total = Math.floor(seconds);
+    const mins = String(Math.floor(total / 60)).padStart(2, "0");
+    const secs = String(total % 60).padStart(2, "0");
+    return `${mins}:${secs}`;
+  }
+
   function syncHud() {
+    state.level = 1 + Math.floor(state.score / 100);
     scoreEl.textContent = String(state.score);
+    levelEl.textContent = String(state.level);
+    timerEl.textContent = formatTime(state.elapsed);
     streakEl.textContent = String(state.streak);
     tempoEl.textContent = `${state.pendulum.bpm} BPM`;
     livesEl.textContent = String(state.lives);
+
+    if (state.mode === "playing" && !state.level1Completed && state.score >= 100) {
+      state.level1Completed = true;
+      state.mode = "paused";
+      pauseBtn.disabled = true;
+      setOverlay(
+        true,
+        "Level 1 Complete",
+        `You mastered the two-node jade metronome in <strong>${formatTime(state.elapsed)}</strong> with intact counterweights!`,
+        "Continue"
+      );
+    }
   }
 
   function setOverlay(visible, title, desc, btnLabel) {
@@ -179,6 +209,9 @@
     }
 
     if (state.mode !== "playing") return;
+
+    state.elapsed += dt;
+    timerEl.textContent = formatTime(state.elapsed);
 
     // Pendulum weight sliding between the two nodes (Q / E or mouse drag)
     const pend = state.pendulum;
@@ -689,6 +722,9 @@
 
   function strikeMetronome() {
     if (state.mode !== "playing") return;
+
+    state.elapsed += dt;
+    timerEl.textContent = formatTime(state.elapsed);
     const pend = state.pendulum;
     const mod = pend.phase % Math.PI;
     const distToBeat = Math.min(mod, Math.PI - mod);
@@ -762,6 +798,9 @@
 
   canvas.addEventListener("pointerdown", (e) => {
     if (state.mode !== "playing") return;
+
+    state.elapsed += dt;
+    timerEl.textContent = formatTime(state.elapsed);
     const pos = getCanvasCoords(e);
     if (
       pos.x >= NODE_LEFT_X - 24 &&
@@ -785,6 +824,7 @@
 
   startBtn.addEventListener("click", () => {
     if (state.mode === "paused") {
+      pauseBtn.disabled = false;
       togglePause();
     } else {
       startGame();
