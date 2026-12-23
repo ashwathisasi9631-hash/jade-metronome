@@ -43,10 +43,17 @@
       h: 44,
       vx: 0,
       vy: 0,
-      speed: 340,
-      jumpForce: 560,
+      maxSpeed: 360,
+      accel: 2400,
+      friction: 2100,
+      airControl: 0.75,
+      jumpForce: 575,
+      coyoteTime: 0,
+      jumpBuffer: 0,
       grounded: true,
       facing: 1,
+      scaleX: 1,
+      scaleY: 1,
     },
     orbs: [],
     petals: [],
@@ -76,7 +83,11 @@
     state.player.y = TERRACE_Y - state.player.h / 2;
     state.player.vx = 0;
     state.player.vy = 0;
+    state.player.coyoteTime = 0;
+    state.player.jumpBuffer = 0;
     state.player.grounded = true;
+    state.player.scaleX = 1;
+    state.player.scaleY = 1;
     syncHud();
   }
 
@@ -147,35 +158,63 @@
     const p = state.player;
     const prevBottom = p.y + p.h / 2;
 
-    // Horizontal movement
-    p.vx = 0;
-    if (state.keys.left) {
-      p.vx = -p.speed;
-      p.facing = -1;
-    }
-    if (state.keys.right) {
-      p.vx = p.speed;
-      p.facing = 1;
-    }
-    p.x += p.vx * dt;
-    p.x = Math.max(PLAY_LEFT + p.w / 2, Math.min(PLAY_RIGHT - p.w / 2, p.x));
+    // Smooth horizontal movement with acceleration & friction
+    const moveDir = (state.keys.right ? 1 : 0) - (state.keys.left ? 1 : 0);
+    const control = p.grounded ? 1 : p.airControl;
 
-    // Jump & gravity
-    if (state.keys.jump && p.grounded) {
+    if (moveDir !== 0) {
+      p.facing = moveDir;
+      p.vx += moveDir * p.accel * control * dt;
+      p.vx = Math.max(-p.maxSpeed, Math.min(p.maxSpeed, p.vx));
+    } else {
+      const decel = p.friction * control * dt;
+      if (Math.abs(p.vx) <= decel) {
+        p.vx = 0;
+      } else {
+        p.vx -= Math.sign(p.vx) * decel;
+      }
+    }
+
+    p.x += p.vx * dt;
+    if (p.x - p.w / 2 < PLAY_LEFT) {
+      p.x = PLAY_LEFT + p.w / 2;
+      p.vx = 0;
+    } else if (p.x + p.w / 2 > PLAY_RIGHT) {
+      p.x = PLAY_RIGHT - p.w / 2;
+      p.vx = 0;
+    }
+
+    // Coyote time & jump buffering for responsive jumping
+    p.coyoteTime = p.grounded ? 0.1 : Math.max(0, p.coyoteTime - dt);
+    p.jumpBuffer = Math.max(0, p.jumpBuffer - dt);
+
+    if (p.jumpBuffer > 0 && p.coyoteTime > 0) {
       p.vy = -p.jumpForce;
       p.grounded = false;
+      p.coyoteTime = 0;
+      p.jumpBuffer = 0;
+      p.scaleX = 0.84;
+      p.scaleY = 1.18;
     }
+
+    // Variable jump height when releasing jump key early
+    if (!state.keys.jump && p.vy < -180) {
+      p.vy += GRAVITY * 1.3 * dt;
+    }
+
+    // Gravity & vertical integration
     p.vy += GRAVITY * dt;
     p.y += p.vy * dt;
 
     const newBottom = p.y + p.h / 2;
+    const wasGrounded = p.grounded;
     p.grounded = false;
 
     // One-way stone platform collisions (land when falling)
     if (p.vy >= 0) {
       for (const plat of platforms) {
         const withinX = p.x + p.w * 0.35 > plat.x && p.x - p.w * 0.35 < plat.x + plat.w;
-        if (withinX && prevBottom <= plat.y + 4 && newBottom >= plat.y) {
+        if (withinX && prevBottom <= plat.y + 6 && newBottom >= plat.y) {
           p.y = plat.y - p.h / 2;
           p.vy = 0;
           p.grounded = true;
@@ -190,6 +229,15 @@
       p.vy = 0;
       p.grounded = true;
     }
+
+    if (!wasGrounded && p.grounded) {
+      p.scaleX = 1.16;
+      p.scaleY = 0.86;
+    }
+
+    // Relax squash & stretch back to normal
+    p.scaleX += (1 - p.scaleX) * Math.min(1, dt * 14);
+    p.scaleY += (1 - p.scaleY) * Math.min(1, dt * 14);
 
     // Spawn orbs
     state.spawnTimer -= dt;
@@ -416,10 +464,16 @@
 
   function drawPlayer() {
     const p = state.player;
+
+    ctx.save();
+    // Anchor squash & stretch at the player's feet
+    ctx.translate(p.x, p.y + p.h / 2);
+    ctx.scale(p.scaleX, p.scaleY);
+    ctx.translate(-p.x, -(p.y + p.h / 2));
+
     const x = p.x - p.w / 2;
     const y = p.y - p.h / 2;
 
-    ctx.save();
     // Soft jade aura
     ctx.shadowColor = "rgba(126, 224, 186, 0.45)";
     ctx.shadowBlur = 14;
@@ -507,6 +561,9 @@
     } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
       state.keys.right = true;
     } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W" || e.key === " ") {
+      if (!state.keys.jump) {
+        state.player.jumpBuffer = 0.12;
+      }
       state.keys.jump = true;
       if (state.mode === "playing") e.preventDefault();
     } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
