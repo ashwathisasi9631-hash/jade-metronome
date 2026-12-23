@@ -13,6 +13,7 @@
   const overlayDescEl = document.getElementById("overlayDesc");
   const startBtn = document.getElementById("startBtn");
   const pauseBtn = document.getElementById("pauseBtn");
+  const restartBtn = document.getElementById("restartBtn");
 
   const W = canvas.width;
   const H = canvas.height;
@@ -58,6 +59,7 @@
     time: 0,
     spawnTimer: 0,
     spawnInterval: 1.15,
+    transitionAlpha: 0,
     keys: { left: false, right: false, jump: false, weightLeft: false, weightRight: false },
     pendulum: {
       weightT: 0.5, // 0 = left node, 1 = right node
@@ -106,17 +108,18 @@
     }));
   }
 
-  function resetGame() {
-    platforms = level1Platforms;
-    state.score = 0;
-    state.level = 1;
-    state.level1Completed = false;
+  function resetGame(targetLevel = 1) {
+    platforms = targetLevel >= 2 ? level2Platforms : level1Platforms;
+    state.score = targetLevel >= 2 ? 100 : 0;
+    state.level = targetLevel;
+    state.level1Completed = targetLevel >= 2;
     state.level2Completed = false;
     state.elapsed = 0;
     state.streak = 0;
     state.lives = 3;
     state.spawnTimer = 0.45;
     state.spawnInterval = 1.15;
+    state.transitionAlpha = 0.85;
     state.orbs = [];
     state.counterweights = [];
     state.ripples = [];
@@ -160,6 +163,7 @@
     if (state.mode === "playing" && !state.level1Completed && state.score >= 100) {
       state.level1Completed = true;
       platforms = level2Platforms;
+      state.transitionAlpha = 0.9;
       state.mode = "paused";
       pauseBtn.disabled = true;
       setOverlay(
@@ -190,10 +194,11 @@
     overlayEl.classList.toggle("visible", visible);
   }
 
-  function startGame() {
-    resetGame();
+  function startGame(targetLevel = 1) {
+    resetGame(targetLevel);
     state.mode = "playing";
     pauseBtn.disabled = false;
+    restartBtn.disabled = false;
     pauseBtn.textContent = "Pause";
     setOverlay(false, "", "", "");
   }
@@ -239,6 +244,7 @@
 
   function update(dt) {
     state.time += dt;
+    state.transitionAlpha = Math.max(0, state.transitionAlpha - dt * 1.8);
 
     for (const p of state.petals) {
       p.sway += dt * 1.8;
@@ -870,6 +876,13 @@
     drawCounterweights();
     drawPlayer();
     drawSpotlight();
+
+    if (state.transitionAlpha > 0) {
+      ctx.save();
+      ctx.fillStyle = `rgba(14, 25, 23, ${state.transitionAlpha})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
   }
 
   let lastTime = performance.now();
@@ -923,6 +936,10 @@
       state.keys.weightRight = true;
     } else if (e.key === "f" || e.key === "F" || e.key === "Enter") {
       strikeMetronome();
+    } else if (e.key === "r" || e.key === "R") {
+      if (state.mode !== "menu") {
+        startGame(state.level);
+      }
     } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
       if (state.mode === "playing" || state.mode === "paused") {
         togglePause();
@@ -987,12 +1004,15 @@
     if (state.mode === "paused") {
       pauseBtn.disabled = false;
       togglePause();
+    } else if (state.mode === "gameover" && state.level >= 2 && !state.level2Completed) {
+      startGame(2);
     } else {
-      startGame();
+      startGame(1);
     }
   });
 
   pauseBtn.addEventListener("click", togglePause);
+  restartBtn.addEventListener("click", () => startGame(state.level));
 
   initAmbientPetals();
   syncHud();
