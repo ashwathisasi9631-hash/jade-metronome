@@ -23,13 +23,13 @@
   const NODE_RIGHT_X = W - 220;
   const BEAM_Y = 86;
 
-  // Stone platforms in the playable garden area
+  // Stone platforms in the playable garden area (static + metronome-driven movable platforms)
   const platforms = [
-    { x: 110, y: 410, w: 190, h: 18 },
-    { x: 660, y: 410, w: 190, h: 18 },
-    { x: 365, y: 325, w: 230, h: 18 },
-    { x: 165, y: 235, w: 155, h: 16 },
-    { x: 640, y: 235, w: 155, h: 16 },
+    { x: 110, y: 410, w: 190, h: 18, baseX: 110, baseY: 410, moveX: 55, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
+    { x: 660, y: 410, w: 190, h: 18, baseX: 660, baseY: 410, moveX: -55, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
+    { x: 365, y: 325, w: 230, h: 18, baseX: 365, baseY: 325, moveX: 0, moveY: 28, phaseOffset: Math.PI * 0.5, dx: 0, dy: 0 },
+    { x: 165, y: 235, w: 155, h: 16, baseX: 165, baseY: 235, moveX: 0, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
+    { x: 640, y: 235, w: 155, h: 16, baseX: 640, baseY: 235, moveX: 0, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
   ];
 
   const state = {
@@ -45,6 +45,7 @@
       weightT: 0.5, // 0 = left node, 1 = right node
       targetT: 0.5,
       dragging: false,
+      phase: 0,
       angle: 0,
     },
     player: {
@@ -93,6 +94,7 @@
     state.pendulum.weightT = 0.5;
     state.pendulum.targetT = 0.5;
     state.pendulum.dragging = false;
+    state.pendulum.phase = 0;
     state.pendulum.angle = 0;
     state.player.x = W / 2;
     state.player.y = TERRACE_Y - state.player.h / 2;
@@ -178,7 +180,21 @@
     }
     pend.weightT += (pend.targetT - pend.weightT) * Math.min(1, dt * 14);
     const tempo = 1.6 + pend.weightT * 2.4;
-    pend.angle = Math.sin(state.time * tempo) * 0.35;
+    pend.phase += tempo * dt;
+    pend.angle = Math.sin(pend.phase) * 0.35;
+
+    // Update movable platforms in sync with the jade metronome's phase
+    for (const plat of platforms) {
+      const prevX = plat.x;
+      const prevY = plat.y;
+      if (plat.moveX !== 0 || plat.moveY !== 0) {
+        const wave = Math.sin(pend.phase + plat.phaseOffset);
+        plat.x = plat.baseX + plat.moveX * wave;
+        plat.y = plat.baseY + plat.moveY * wave;
+      }
+      plat.dx = plat.x - prevX;
+      plat.dy = plat.y - prevY;
+    }
 
     const p = state.player;
     const prevBottom = p.y + p.h / 2;
@@ -239,7 +255,9 @@
     if (p.vy >= 0) {
       for (const plat of platforms) {
         const withinX = p.x + p.w * 0.35 > plat.x && p.x - p.w * 0.35 < plat.x + plat.w;
-        if (withinX && prevBottom <= plat.y + 6 && newBottom >= plat.y) {
+        if (withinX && prevBottom <= plat.y + 8 && newBottom >= plat.y - 2) {
+          p.x += plat.dx;
+          p.x = Math.max(PLAY_LEFT + p.w / 2, Math.min(PLAY_RIGHT - p.w / 2, p.x));
           p.y = plat.y - p.h / 2;
           p.vy = 0;
           p.grounded = true;
@@ -474,6 +492,14 @@
       ctx.strokeStyle = "rgba(217, 180, 102, 0.4)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
+
+      // Rhythmic jade core indicator on movable platforms
+      if (plat.moveX !== 0 || plat.moveY !== 0) {
+        ctx.fillStyle = "rgba(217, 180, 102, 0.85)";
+        ctx.beginPath();
+        ctx.arc(plat.x + plat.w / 2, plat.y + plat.h / 2 + 1, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
