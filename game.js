@@ -813,7 +813,7 @@
     const originX = W / 2;
     const originY = 36;
     const sweepAngle = Math.PI / 2 + Math.sin(state.time * 0.75) * 0.62;
-    const coneHalf = 0.28;
+    const coneHalf = state.pendulum.resonanceTimer > 0 ? 0.42 : 0.28;
     const reach = H * 1.15;
 
     const x1 = originX + Math.cos(sweepAngle - coneHalf) * reach;
