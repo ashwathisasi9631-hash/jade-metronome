@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jade Metronome — Imperial Terrace Garden</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="terrace-shell">
+    <header class="hud-bar" aria-label="Game status">
+      <div class="hud-brand">
+        <span class="jade-seal" aria-hidden="true">玉</span>
+        <div>
+          <h1>Jade Metronome</h1>
+          <p class="subtitle">Imperial Terrace Garden</p>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill">
+          <span class="stat-label">Score</span>
+          <span id="scoreValue" class="stat-value">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Streak</span>
+          <span id="streakValue" class="stat-value">0</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Harmony</span>
+          <span id="livesValue" class="stat-value">3</span>
+        </div>
+        <button id="pauseBtn" class="btn-secondary" type="button" disabled>Pause</button>
+      </div>
+    </header>
+
+    <main class="canvas-stage">
+      <canvas id="gameCanvas" width="960" height="580" aria-label="Jade Metronome 2D Canvas"></canvas>
+
+      <div id="overlay" class="overlay visible" role="dialog" aria-modal="true" aria-labelledby="overlayTitle">
+        <div class="overlay-card">
+          <p class="overlay-kicker">Imperial Terrace</p>
+          <h2 id="overlayTitle">Jade Metronome</h2>
+          <p id="overlayDesc" class="overlay-desc">
+            Guide the jade vessel along the stone terrace to catch falling lotus orbs in rhythm.
+            Use <strong>A / D</strong> or <strong>Arrow Keys</strong>, or move your pointer.
+          </p>
+          <button id="startBtn" class="btn-primary" type="button">Begin</button>
+        </div>
+      </div>
+    </main>
+
+    <footer class="controls-hint">
+      <span>Move: <kbd>A</kbd> <kbd>D</kbd> / <kbd>←</kbd> <kbd>→</kbd> or Pointer</span>
+      <span>Pause: <kbd>P</kbd> / <kbd>Esc</kbd></span>
+    </footer>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
