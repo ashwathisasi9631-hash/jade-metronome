@@ -95,7 +95,47 @@
     counterweights: [],
     petals: [],
     ripples: [],
+    particles: [],
   };
+
+  let audioCtx = null;
+  function playTone(freq, duration = 0.12, type = "sine", volume = 0.08) {
+    try {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + duration);
+    } catch (_) {
+      // Ignore audio errors if blocked by browser policy
+    }
+  }
+
+  function spawnParticles(x, y, color, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 45 + Math.random() * 120;
+      state.particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - 25,
+        r: 2 + Math.random() * 2.5,
+        life: 0.45 + Math.random() * 0.25,
+        maxLife: 0.7,
+        color,
+      });
+    }
+  }
 
   function initAmbientPetals() {
     state.petals = Array.from({ length: 24 }, () => ({
@@ -123,6 +163,7 @@
     state.orbs = [];
     state.counterweights = [];
     state.ripples = [];
+    state.particles = [];
     state.player.invulnTimer = 0;
     state.pendulum.weightT = 0.5;
     state.pendulum.targetT = 0.5;
@@ -279,6 +320,7 @@
     const currBeat = Math.floor(pend.phase / Math.PI);
     if (currBeat !== prevBeat) {
       pend.beatPulse = 1;
+      playTone(currBeat % 2 === 0 ? 520 : 420, 0.06, "triangle", 0.045);
     } else {
       pend.beatPulse = Math.max(0, pend.beatPulse - dt * 4.5);
     }
@@ -446,7 +488,10 @@
         state.streak += 1;
         const points = orb.golden ? 25 : 10;
         state.score += points + Math.min(state.streak, 10);
-        addRipple(orb.x, orb.y, orb.golden ? "#d9b466" : "#7ee0ba");
+        const color = orb.golden ? "#d9b466" : "#7ee0ba";
+        addRipple(orb.x, orb.y, color);
+        spawnParticles(orb.x, orb.y, color, orb.golden ? 14 : 9);
+        playTone(orb.golden ? 880 : 660, 0.16, "sine", 0.08);
         state.orbs.splice(i, 1);
         syncHud();
         continue;
@@ -478,6 +523,17 @@
       rp.alpha -= dt * 1.6;
       if (rp.alpha <= 0 || rp.r >= rp.maxR) {
         state.ripples.splice(i, 1);
+      }
+    }
+
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const pt = state.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.vy += 180 * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) {
+        state.particles.splice(i, 1);
       }
     }
   }
@@ -672,9 +728,11 @@
     const x = p.x - p.w / 2;
     const y = p.y - p.h / 2;
 
-    // Soft jade aura
-    ctx.shadowColor = "rgba(126, 224, 186, 0.45)";
-    ctx.shadowBlur = 14;
+    // Soft jade aura (brighter during Resonance Surge)
+    ctx.shadowColor = state.pendulum.resonanceTimer > 0
+      ? "rgba(217, 180, 102, 0.75)"
+      : "rgba(126, 224, 186, 0.45)";
+    ctx.shadowBlur = state.pendulum.resonanceTimer > 0 ? 22 : 14;
 
     // Jade guardian cloak/body
     ctx.fillStyle = "#4ca888";
@@ -753,6 +811,20 @@
       ctx.lineTo(-cw.r * 0.4, cw.r * 0.5);
       ctx.stroke();
 
+      ctx.restore();
+    }
+  }
+
+  function drawParticles() {
+    for (const pt of state.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.fillStyle = pt.color;
+      ctx.shadowColor = pt.color;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
   }
@@ -872,6 +944,7 @@
     drawPendulum();
     drawPetals();
     drawRipples();
+    drawParticles();
     drawOrbs();
     drawCounterweights();
     drawPlayer();
@@ -910,10 +983,13 @@
       state.streak += 1;
       state.score += 15 + Math.min(state.streak, 10);
       addRipple(weightX, BEAM_Y + 24, "#d9b466");
+      spawnParticles(weightX, BEAM_Y + 24, "#d9b466", 14);
+      playTone(587.33, 0.25, "sine", 0.09);
       syncHud();
     } else {
       state.streak = 0;
       addRipple(weightX, BEAM_Y + 24, "#c76868");
+      playTone(190, 0.14, "sawtooth", 0.05);
       syncHud();
     }
   }
