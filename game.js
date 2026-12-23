@@ -26,14 +26,25 @@
   const NODE_RIGHT_X = W - 220;
   const BEAM_Y = 86;
 
-  // Stone platforms in the playable garden area (static + metronome-driven movable platforms)
-  const platforms = [
+  // Stone platforms in the playable garden area (Level 1 & Level 2 Finale layouts)
+  const level1Platforms = [
     { x: 110, y: 410, w: 190, h: 18, baseX: 110, baseY: 410, moveX: 55, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
     { x: 660, y: 410, w: 190, h: 18, baseX: 660, baseY: 410, moveX: -55, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
     { x: 365, y: 325, w: 230, h: 18, baseX: 365, baseY: 325, moveX: 0, moveY: 28, phaseOffset: Math.PI * 0.5, dx: 0, dy: 0 },
     { x: 165, y: 235, w: 155, h: 16, baseX: 165, baseY: 235, moveX: 0, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
     { x: 640, y: 235, w: 155, h: 16, baseX: 640, baseY: 235, moveX: 0, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
   ];
+
+  const level2Platforms = [
+    { x: 95, y: 420, w: 150, h: 16, baseX: 95, baseY: 420, moveX: 85, moveY: 0, phaseOffset: 0, dx: 0, dy: 0 },
+    { x: 715, y: 420, w: 150, h: 16, baseX: 715, baseY: 420, moveX: -85, moveY: 0, phaseOffset: Math.PI, dx: 0, dy: 0 },
+    { x: 405, y: 345, w: 150, h: 16, baseX: 405, baseY: 345, moveX: 70, moveY: 32, phaseOffset: Math.PI * 0.5, dx: 0, dy: 0 },
+    { x: 150, y: 255, w: 130, h: 16, baseX: 150, baseY: 255, moveX: 0, moveY: 36, phaseOffset: 0, dx: 0, dy: 0 },
+    { x: 680, y: 255, w: 130, h: 16, baseX: 680, baseY: 255, moveX: 0, moveY: -36, phaseOffset: Math.PI, dx: 0, dy: 0 },
+    { x: 415, y: 185, w: 130, h: 16, baseX: 415, baseY: 185, moveX: -65, moveY: 0, phaseOffset: Math.PI * 0.25, dx: 0, dy: 0 },
+  ];
+
+  let platforms = level1Platforms;
 
   const state = {
     mode: "menu", // "menu" | "playing" | "paused" | "gameover"
@@ -93,6 +104,7 @@
   }
 
   function resetGame() {
+    platforms = level1Platforms;
     state.score = 0;
     state.level = 1;
     state.level1Completed = false;
@@ -141,13 +153,14 @@
 
     if (state.mode === "playing" && !state.level1Completed && state.score >= 100) {
       state.level1Completed = true;
+      platforms = level2Platforms;
       state.mode = "paused";
       pauseBtn.disabled = true;
       setOverlay(
         true,
         "Level 1 Complete",
-        `You mastered the two-node jade metronome in <strong>${formatTime(state.elapsed)}</strong> with intact counterweights!`,
-        "Continue"
+        `You mastered the two-node jade metronome in <strong>${formatTime(state.elapsed)}</strong>!<br/>Prepare for the <strong>Level 2 Imperial Garden Finale</strong>.`,
+        "Enter Level 2"
       );
     }
   }
@@ -180,12 +193,13 @@
   }
 
   function spawnOrb() {
-    const isGolden = Math.random() < 0.22;
+    const isGolden = Math.random() < (state.level >= 2 ? 0.28 : 0.22);
+    const levelBoost = state.level >= 2 ? 45 : 0;
     state.orbs.push({
       x: PLAY_LEFT + 30 + Math.random() * (PLAY_RIGHT - PLAY_LEFT - 60),
       y: -18,
       r: isGolden ? 13 : 10,
-      vy: (isGolden ? 185 : 145) + Math.min(state.score * 0.9, 120),
+      vy: (isGolden ? 185 : 145) + levelBoost + Math.min(state.score * 0.9, 120),
       golden: isGolden,
     });
   }
@@ -340,7 +354,8 @@
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
       spawnOrb();
-      state.spawnInterval = Math.max(0.55, 1.15 - state.score * 0.006);
+      const minInterval = state.level >= 2 ? 0.42 : 0.55;
+      state.spawnInterval = Math.max(minInterval, 1.15 - state.score * 0.006);
       state.spawnTimer = state.spawnInterval;
     }
 
