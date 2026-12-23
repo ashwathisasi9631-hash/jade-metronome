@@ -18,6 +18,11 @@
   const PLAY_RIGHT = W - 42;
   const GRAVITY = 1280;
 
+  // Pendulum nodes & beam geometry
+  const NODE_LEFT_X = 220;
+  const NODE_RIGHT_X = W - 220;
+  const BEAM_Y = 86;
+
   // Stone platforms in the playable garden area
   const platforms = [
     { x: 110, y: 410, w: 190, h: 18 },
@@ -35,7 +40,13 @@
     time: 0,
     spawnTimer: 0,
     spawnInterval: 1.15,
-    keys: { left: false, right: false, jump: false },
+    keys: { left: false, right: false, jump: false, weightLeft: false, weightRight: false },
+    pendulum: {
+      weightT: 0.5, // 0 = left node, 1 = right node
+      targetT: 0.5,
+      dragging: false,
+      angle: 0,
+    },
     player: {
       x: W / 2,
       y: TERRACE_Y - 22,
@@ -79,6 +90,10 @@
     state.spawnInterval = 1.15;
     state.orbs = [];
     state.ripples = [];
+    state.pendulum.weightT = 0.5;
+    state.pendulum.targetT = 0.5;
+    state.pendulum.dragging = false;
+    state.pendulum.angle = 0;
     state.player.x = W / 2;
     state.player.y = TERRACE_Y - state.player.h / 2;
     state.player.vx = 0;
@@ -154,6 +169,16 @@
     }
 
     if (state.mode !== "playing") return;
+
+    // Pendulum weight sliding between the two nodes (Q / E or mouse drag)
+    const pend = state.pendulum;
+    const weightDir = (state.keys.weightRight ? 1 : 0) - (state.keys.weightLeft ? 1 : 0);
+    if (weightDir !== 0 && !pend.dragging) {
+      pend.targetT = Math.max(0, Math.min(1, pend.targetT + weightDir * dt * 0.85));
+    }
+    pend.weightT += (pend.targetT - pend.weightT) * Math.min(1, dt * 14);
+    const tempo = 1.6 + pend.weightT * 2.4;
+    pend.angle = Math.sin(state.time * tempo) * 0.35;
 
     const p = state.player;
     const prevBottom = p.y + p.h / 2;
@@ -534,11 +559,69 @@
     }
   }
 
+  function drawPendulum() {
+    const pend = state.pendulum;
+    const weightX = NODE_LEFT_X + pend.weightT * (NODE_RIGHT_X - NODE_LEFT_X);
+
+    ctx.save();
+
+    // Taut jade-gold beam between the two nodes
+    ctx.strokeStyle = "rgba(217, 180, 102, 0.55)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(NODE_LEFT_X, BEAM_Y);
+    ctx.lineTo(NODE_RIGHT_X, BEAM_Y);
+    ctx.stroke();
+
+    // Left & Right Nodes
+    for (const nx of [NODE_LEFT_X, NODE_RIGHT_X]) {
+      ctx.fillStyle = "#2b473e";
+      ctx.strokeStyle = "#d9b466";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(nx, BEAM_Y, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Swinging pendulum arm & bob
+    const armLen = 58;
+    const bobX = weightX + Math.sin(pend.angle) * armLen;
+    const bobY = BEAM_Y + Math.cos(pend.angle) * armLen;
+
+    ctx.strokeStyle = "#7ee0ba";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(weightX, BEAM_Y);
+    ctx.lineTo(bobX, bobY);
+    ctx.stroke();
+
+    ctx.fillStyle = "#d9b466";
+    ctx.shadowColor = "rgba(217, 180, 102, 0.6)";
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(bobX, bobY, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // Sliding counterweight on the beam
+    ctx.fillStyle = pend.dragging ? "#7ee0ba" : "#4ca888";
+    ctx.strokeStyle = "#d9b466";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(weightX - 16, BEAM_Y - 12, 32, 24, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function render() {
     drawSkyAndMountains();
     drawDecorativeStructures();
     drawTerraceFloor();
     drawStonePlatforms();
+    drawPendulum();
     drawPetals();
     drawRipples();
     drawOrbs();
@@ -566,6 +649,10 @@
       }
       state.keys.jump = true;
       if (state.mode === "playing") e.preventDefault();
+    } else if (e.key === "q" || e.key === "Q" || e.key === "[") {
+      state.keys.weightLeft = true;
+    } else if (e.key === "e" || e.key === "E" || e.key === "]") {
+      state.keys.weightRight = true;
     } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
       if (state.mode === "playing" || state.mode === "paused") {
         togglePause();
@@ -580,7 +667,47 @@
       state.keys.right = false;
     } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W" || e.key === " ") {
       state.keys.jump = false;
+    } else if (e.key === "q" || e.key === "Q" || e.key === "[") {
+      state.keys.weightLeft = false;
+    } else if (e.key === "e" || e.key === "E" || e.key === "]") {
+      state.keys.weightRight = false;
     }
+  });
+
+  function getCanvasCoords(e) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: (e.clientX - rect.left) * (W / rect.width),
+      y: (e.clientY - rect.top) * (H / rect.height),
+    };
+  }
+
+  function updateWeightFromPointer(x) {
+    const t = (x - NODE_LEFT_X) / (NODE_RIGHT_X - NODE_LEFT_X);
+    state.pendulum.targetT = Math.max(0, Math.min(1, t));
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (state.mode !== "playing") return;
+    const pos = getCanvasCoords(e);
+    if (
+      pos.x >= NODE_LEFT_X - 24 &&
+      pos.x <= NODE_RIGHT_X + 24 &&
+      Math.abs(pos.y - BEAM_Y) <= 32
+    ) {
+      state.pendulum.dragging = true;
+      updateWeightFromPointer(pos.x);
+    }
+  });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!state.pendulum.dragging) return;
+    const pos = getCanvasCoords(e);
+    updateWeightFromPointer(pos.x);
+  });
+
+  window.addEventListener("pointerup", () => {
+    state.pendulum.dragging = false;
   });
 
   startBtn.addEventListener("click", () => {
