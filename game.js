@@ -50,6 +50,7 @@
       phase: 0,
       angle: 0,
       beatPulse: 0,
+      resonanceTimer: 0,
     },
     player: {
       x: W / 2,
@@ -101,6 +102,7 @@
     state.pendulum.phase = 0;
     state.pendulum.angle = 0;
     state.pendulum.beatPulse = 0;
+    state.pendulum.resonanceTimer = 0;
     state.player.x = W / 2;
     state.player.y = TERRACE_Y - state.player.h / 2;
     state.player.vx = 0;
@@ -199,15 +201,17 @@
       pend.beatPulse = Math.max(0, pend.beatPulse - dt * 4.5);
     }
     pend.angle = Math.sin(pend.phase) * 0.35;
+    pend.resonanceTimer = Math.max(0, pend.resonanceTimer - dt);
 
     // Update movable platforms in sync with the jade metronome's phase
+    const resonanceBoost = pend.resonanceTimer > 0 ? 1.35 : 1;
     for (const plat of platforms) {
       const prevX = plat.x;
       const prevY = plat.y;
       if (plat.moveX !== 0 || plat.moveY !== 0) {
         const wave = Math.sin(pend.phase + plat.phaseOffset);
-        plat.x = plat.baseX + plat.moveX * wave;
-        plat.y = plat.baseY + plat.moveY * wave;
+        plat.x = plat.baseX + plat.moveX * resonanceBoost * wave;
+        plat.y = plat.baseY + plat.moveY * resonanceBoost * wave;
       }
       plat.dx = plat.x - prevX;
       plat.dy = plat.y - prevY;
@@ -501,9 +505,11 @@
       ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 6);
       ctx.fill();
 
-      // Jade top trim
-      ctx.fillStyle = "#7ee0ba";
-      ctx.fillRect(plat.x + 6, plat.y, plat.w - 12, 3);
+      // Jade top trim (glows brighter when platforms are activated by beat resonance)
+      const isMovable = plat.moveX !== 0 || plat.moveY !== 0;
+      const isResonant = isMovable && state.pendulum.resonanceTimer > 0;
+      ctx.fillStyle = isResonant ? "#d9b466" : "#7ee0ba";
+      ctx.fillRect(plat.x + 6, plat.y, plat.w - 12, isResonant ? 4 : 3);
 
       // Subtle gold accent border
       ctx.strokeStyle = "rgba(217, 180, 102, 0.4)";
@@ -681,6 +687,27 @@
     requestAnimationFrame(loop);
   }
 
+  function strikeMetronome() {
+    if (state.mode !== "playing") return;
+    const pend = state.pendulum;
+    const mod = pend.phase % Math.PI;
+    const distToBeat = Math.min(mod, Math.PI - mod);
+    const weightX = NODE_LEFT_X + pend.weightT * (NODE_RIGHT_X - NODE_LEFT_X);
+
+    if (distToBeat <= 0.45) {
+      pend.resonanceTimer = 4.5;
+      pend.beatPulse = 1;
+      state.streak += 1;
+      state.score += 15 + Math.min(state.streak, 10);
+      addRipple(weightX, BEAM_Y + 24, "#d9b466");
+      syncHud();
+    } else {
+      state.streak = 0;
+      addRipple(weightX, BEAM_Y + 24, "#c76868");
+      syncHud();
+    }
+  }
+
   // Input handlers
   window.addEventListener("keydown", (e) => {
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
@@ -697,6 +724,8 @@
       state.keys.weightLeft = true;
     } else if (e.key === "e" || e.key === "E" || e.key === "]") {
       state.keys.weightRight = true;
+    } else if (e.key === "f" || e.key === "F" || e.key === "Enter") {
+      strikeMetronome();
     } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
       if (state.mode === "playing" || state.mode === "paused") {
         togglePause();
