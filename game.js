@@ -13,7 +13,19 @@
 
   const W = canvas.width;
   const H = canvas.height;
-  const TERRACE_Y = H - 86;
+  const TERRACE_Y = H - 72;
+  const PLAY_LEFT = 42;
+  const PLAY_RIGHT = W - 42;
+  const GRAVITY = 1280;
+
+  // Stone platforms in the playable garden area
+  const platforms = [
+    { x: 110, y: 410, w: 190, h: 18 },
+    { x: 660, y: 410, w: 190, h: 18 },
+    { x: 365, y: 325, w: 230, h: 18 },
+    { x: 165, y: 235, w: 155, h: 16 },
+    { x: 640, y: 235, w: 155, h: 16 },
+  ];
 
   const state = {
     mode: "menu", // "menu" | "playing" | "paused" | "gameover"
@@ -23,14 +35,18 @@
     time: 0,
     spawnTimer: 0,
     spawnInterval: 1.15,
-    keys: { left: false, right: false },
-    pointerX: null,
+    keys: { left: false, right: false, jump: false },
     player: {
       x: W / 2,
-      y: TERRACE_Y - 14,
-      width: 96,
-      height: 18,
-      speed: 520,
+      y: TERRACE_Y - 22,
+      w: 36,
+      h: 44,
+      vx: 0,
+      vy: 0,
+      speed: 340,
+      jumpForce: 560,
+      grounded: true,
+      facing: 1,
     },
     orbs: [],
     petals: [],
@@ -38,12 +54,12 @@
   };
 
   function initAmbientPetals() {
-    state.petals = Array.from({ length: 22 }, () => ({
+    state.petals = Array.from({ length: 24 }, () => ({
       x: Math.random() * W,
       y: Math.random() * TERRACE_Y,
       r: 2.5 + Math.random() * 3,
       vx: -14 - Math.random() * 18,
-      vy: 18 + Math.random() * 22,
+      vy: 16 + Math.random() * 20,
       sway: Math.random() * Math.PI * 2,
     }));
   }
@@ -52,11 +68,15 @@
     state.score = 0;
     state.streak = 0;
     state.lives = 3;
-    state.spawnTimer = 0.4;
+    state.spawnTimer = 0.45;
     state.spawnInterval = 1.15;
     state.orbs = [];
     state.ripples = [];
     state.player.x = W / 2;
+    state.player.y = TERRACE_Y - state.player.h / 2;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.grounded = true;
     syncHud();
   }
 
@@ -85,12 +105,7 @@
     if (state.mode === "playing") {
       state.mode = "paused";
       pauseBtn.textContent = "Resume";
-      setOverlay(
-        true,
-        "Paused",
-        "The terrace garden rests in stillness.",
-        "Resume"
-      );
+      setOverlay(true, "Paused", "The jade garden rests in stillness.", "Resume");
     } else if (state.mode === "paused") {
       state.mode = "playing";
       pauseBtn.textContent = "Pause";
@@ -99,24 +114,23 @@
   }
 
   function spawnOrb() {
-    const isGolden = Math.random() < 0.2;
+    const isGolden = Math.random() < 0.22;
     state.orbs.push({
-      x: 60 + Math.random() * (W - 120),
-      y: -20,
-      r: isGolden ? 14 : 11,
-      vy: (isGolden ? 215 : 165) + Math.min(state.score * 1.2, 140),
+      x: PLAY_LEFT + 30 + Math.random() * (PLAY_RIGHT - PLAY_LEFT - 60),
+      y: -18,
+      r: isGolden ? 13 : 10,
+      vy: (isGolden ? 185 : 145) + Math.min(state.score * 0.9, 120),
       golden: isGolden,
     });
   }
 
   function addRipple(x, y, color) {
-    state.ripples.push({ x, y, r: 6, maxR: 44, alpha: 0.85, color });
+    state.ripples.push({ x, y, r: 6, maxR: 42, alpha: 0.85, color });
   }
 
   function update(dt) {
     state.time += dt;
 
-    // Ambient drifting petals always animate gently
     for (const p of state.petals) {
       p.sway += dt * 1.8;
       p.x += (p.vx + Math.sin(p.sway) * 12) * dt;
@@ -130,22 +144,58 @@
 
     if (state.mode !== "playing") return;
 
-    // Player movement
     const p = state.player;
-    if (state.keys.left) p.x -= p.speed * dt;
-    if (state.keys.right) p.x += p.speed * dt;
-    if (state.pointerX !== null) {
-      const diff = state.pointerX - p.x;
-      p.x += diff * Math.min(1, dt * 14);
+    const prevBottom = p.y + p.h / 2;
+
+    // Horizontal movement
+    p.vx = 0;
+    if (state.keys.left) {
+      p.vx = -p.speed;
+      p.facing = -1;
     }
-    const halfW = p.width / 2;
-    p.x = Math.max(halfW + 18, Math.min(W - halfW - 18, p.x));
+    if (state.keys.right) {
+      p.vx = p.speed;
+      p.facing = 1;
+    }
+    p.x += p.vx * dt;
+    p.x = Math.max(PLAY_LEFT + p.w / 2, Math.min(PLAY_RIGHT - p.w / 2, p.x));
+
+    // Jump & gravity
+    if (state.keys.jump && p.grounded) {
+      p.vy = -p.jumpForce;
+      p.grounded = false;
+    }
+    p.vy += GRAVITY * dt;
+    p.y += p.vy * dt;
+
+    const newBottom = p.y + p.h / 2;
+    p.grounded = false;
+
+    // One-way stone platform collisions (land when falling)
+    if (p.vy >= 0) {
+      for (const plat of platforms) {
+        const withinX = p.x + p.w * 0.35 > plat.x && p.x - p.w * 0.35 < plat.x + plat.w;
+        if (withinX && prevBottom <= plat.y + 4 && newBottom >= plat.y) {
+          p.y = plat.y - p.h / 2;
+          p.vy = 0;
+          p.grounded = true;
+          break;
+        }
+      }
+    }
+
+    // Main terrace floor collision
+    if (p.y + p.h / 2 >= TERRACE_Y) {
+      p.y = TERRACE_Y - p.h / 2;
+      p.vy = 0;
+      p.grounded = true;
+    }
 
     // Spawn orbs
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
       spawnOrb();
-      state.spawnInterval = Math.max(0.48, 1.15 - state.score * 0.008);
+      state.spawnInterval = Math.max(0.55, 1.15 - state.score * 0.006);
       state.spawnTimer = state.spawnInterval;
     }
 
@@ -154,14 +204,14 @@
       const orb = state.orbs[i];
       orb.y += orb.vy * dt;
 
-      const hitX = Math.abs(orb.x - p.x) <= halfW + orb.r * 0.6;
-      const hitY = orb.y + orb.r >= p.y - p.height / 2 && orb.y - orb.r <= p.y + p.height / 2;
+      const hitX = Math.abs(orb.x - p.x) <= p.w / 2 + orb.r * 0.7;
+      const hitY = Math.abs(orb.y - p.y) <= p.h / 2 + orb.r * 0.7;
 
       if (hitX && hitY) {
         state.streak += 1;
         const points = orb.golden ? 25 : 10;
         state.score += points + Math.min(state.streak, 10);
-        addRipple(orb.x, p.y - 6, orb.golden ? "#d9b466" : "#7ee0ba");
+        addRipple(orb.x, orb.y, orb.golden ? "#d9b466" : "#7ee0ba");
         state.orbs.splice(i, 1);
         syncHud();
         continue;
@@ -180,14 +230,13 @@
           setOverlay(
             true,
             "Harmony Broken",
-            `Final Score: <strong>${state.score}</strong>. Return to the terrace and try again.`,
+            `Final Score: <strong>${state.score}</strong>. Return to the jade garden and try again.`,
             "Play Again"
           );
         }
       }
     }
 
-    // Update ripples
     for (let i = state.ripples.length - 1; i >= 0; i--) {
       const rp = state.ripples[i];
       rp.r += dt * 75;
@@ -198,58 +247,119 @@
     }
   }
 
-  function drawBackground() {
-    // Evening sky gradient
+  function drawSkyAndMountains() {
     const sky = ctx.createLinearGradient(0, 0, 0, TERRACE_Y);
-    sky.addColorStop(0, "#101b19");
-    sky.addColorStop(0.55, "#192b27");
-    sky.addColorStop(1, "#233a33");
+    sky.addColorStop(0, "#0e1917");
+    sky.addColorStop(0.55, "#162a25");
+    sky.addColorStop(1, "#213b33");
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, TERRACE_Y);
 
     // Moon
     ctx.save();
-    ctx.fillStyle = "rgba(231, 227, 214, 0.9)";
-    ctx.shadowColor = "rgba(231, 227, 214, 0.35)";
-    ctx.shadowBlur = 28;
+    ctx.fillStyle = "rgba(235, 230, 214, 0.92)";
+    ctx.shadowColor = "rgba(126, 224, 186, 0.25)";
+    ctx.shadowBlur = 30;
     ctx.beginPath();
-    ctx.arc(W - 130, 92, 34, 0, Math.PI * 2);
+    ctx.arc(W - 140, 86, 32, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     // Distant misty mountains
-    ctx.fillStyle = "#172622";
+    ctx.fillStyle = "#142420";
     ctx.beginPath();
     ctx.moveTo(0, TERRACE_Y);
-    ctx.lineTo(0, 290);
-    ctx.lineTo(170, 210);
-    ctx.lineTo(350, 285);
-    ctx.lineTo(540, 195);
-    ctx.lineTo(760, 275);
-    ctx.lineTo(W, 220);
+    ctx.lineTo(0, 310);
+    ctx.lineTo(160, 225);
+    ctx.lineTo(340, 295);
+    ctx.lineTo(520, 200);
+    ctx.lineTo(730, 285);
+    ctx.lineTo(W, 225);
     ctx.lineTo(W, TERRACE_Y);
     ctx.closePath();
     ctx.fill();
+  }
 
-    // Swaying bamboo silhouettes on left & right
-    ctx.strokeStyle = "rgba(18, 30, 27, 0.85)";
+  function drawDecorativeStructures() {
+    // Imperial Moon-Gate Archway in center-background
+    ctx.save();
+    ctx.strokeStyle = "#2b473e";
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.arc(W / 2, TERRACE_Y - 125, 118, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(217, 180, 102, 0.35)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(W / 2, TERRACE_Y - 125, 127, Math.PI * 0.94, Math.PI * 2.06);
+    ctx.stroke();
+    ctx.restore();
+
+    // Tiered Pagoda Pavilion Silhouette (left-center background)
+    ctx.save();
+    ctx.fillStyle = "#182b26";
+    ctx.fillRect(215, TERRACE_Y - 150, 74, 150);
+    // Pagoda eaves
+    for (const ey of [TERRACE_Y - 150, TERRACE_Y - 105]) {
+      ctx.beginPath();
+      ctx.moveTo(192, ey + 10);
+      ctx.quadraticCurveTo(252, ey - 14, 312, ey + 10);
+      ctx.lineTo(298, ey + 18);
+      ctx.lineTo(206, ey + 18);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Swaying Bamboo on left & right borders
+    ctx.strokeStyle = "rgba(20, 38, 33, 0.9)";
     ctx.lineWidth = 6;
     const sway = Math.sin(state.time * 1.1) * 6;
-    for (const bx of [36, 62, W - 44, W - 70]) {
+    for (const bx of [22, 42, W - 22, W - 42]) {
       ctx.beginPath();
       ctx.moveTo(bx, TERRACE_Y);
-      ctx.quadraticCurveTo(bx + sway * 0.5, TERRACE_Y * 0.5, bx + sway, 40);
+      ctx.quadraticCurveTo(bx + sway * 0.5, TERRACE_Y * 0.5, bx + sway, 32);
       ctx.stroke();
     }
 
+    // Carved Stone Lanterns (Tōrō) flanking the playable area
+    for (const lx of [PLAY_LEFT - 14, PLAY_RIGHT + 14]) {
+      ctx.save();
+      // Pedestal & post
+      ctx.fillStyle = "#3a4b45";
+      ctx.fillRect(lx - 10, TERRACE_Y - 14, 20, 14);
+      ctx.fillRect(lx - 5, TERRACE_Y - 54, 10, 40);
+      // Lantern box
+      ctx.fillStyle = "#485d55";
+      ctx.fillRect(lx - 11, TERRACE_Y - 72, 22, 18);
+      // Warm amber glow inside lantern
+      ctx.fillStyle = "rgba(235, 195, 105, 0.85)";
+      ctx.shadowColor = "rgba(235, 195, 105, 0.7)";
+      ctx.shadowBlur = 16;
+      ctx.fillRect(lx - 5, TERRACE_Y - 68, 10, 10);
+      ctx.shadowBlur = 0;
+      // Pagoda cap
+      ctx.fillStyle = "#32423c";
+      ctx.beginPath();
+      ctx.moveTo(lx - 16, TERRACE_Y - 72);
+      ctx.lineTo(lx, TERRACE_Y - 86);
+      ctx.lineTo(lx + 16, TERRACE_Y - 72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawTerraceFloor() {
     // Imperial stone terrace floor
     const floorGrad = ctx.createLinearGradient(0, TERRACE_Y, 0, H);
-    floorGrad.addColorStop(0, "#2f3d38");
-    floorGrad.addColorStop(1, "#1c2623");
+    floorGrad.addColorStop(0, "#2f403a");
+    floorGrad.addColorStop(1, "#18221f");
     ctx.fillStyle = floorGrad;
     ctx.fillRect(0, TERRACE_Y, W, H - TERRACE_Y);
 
-    // Jade & gold balustrade line
+    // Jade & gold balustrade trim
     ctx.fillStyle = "#4ca888";
     ctx.fillRect(0, TERRACE_Y - 4, W, 4);
     ctx.fillStyle = "rgba(217, 180, 102, 0.55)";
@@ -261,8 +371,37 @@
     for (let x = 0; x <= W; x += 80) {
       ctx.beginPath();
       ctx.moveTo(x, TERRACE_Y + 2);
-      ctx.lineTo(x - 24, H);
+      ctx.lineTo(x - 22, H);
       ctx.stroke();
+    }
+
+    // Playable boundary markers
+    ctx.fillStyle = "rgba(217, 180, 102, 0.35)";
+    ctx.fillRect(PLAY_LEFT - 2, TERRACE_Y - 12, 4, 12);
+    ctx.fillRect(PLAY_RIGHT - 2, TERRACE_Y - 12, 4, 12);
+  }
+
+  function drawStonePlatforms() {
+    for (const plat of platforms) {
+      ctx.save();
+      // Stone body
+      const grad = ctx.createLinearGradient(0, plat.y, 0, plat.y + plat.h);
+      grad.addColorStop(0, "#4c6259");
+      grad.addColorStop(1, "#2c3b35");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(plat.x, plat.y, plat.w, plat.h, 6);
+      ctx.fill();
+
+      // Jade top trim
+      ctx.fillStyle = "#7ee0ba";
+      ctx.fillRect(plat.x + 6, plat.y, plat.w - 12, 3);
+
+      // Subtle gold accent border
+      ctx.strokeStyle = "rgba(217, 180, 102, 0.4)";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
     }
   }
 
@@ -277,21 +416,36 @@
 
   function drawPlayer() {
     const p = state.player;
-    const x = p.x - p.width / 2;
-    const y = p.y - p.height / 2;
+    const x = p.x - p.w / 2;
+    const y = p.y - p.h / 2;
 
     ctx.save();
+    // Soft jade aura
+    ctx.shadowColor = "rgba(126, 224, 186, 0.45)";
+    ctx.shadowBlur = 14;
+
+    // Jade guardian cloak/body
     ctx.fillStyle = "#4ca888";
     ctx.strokeStyle = "#d9b466";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.roundRect(x, y, p.width, p.height, 9);
+    ctx.roundRect(x, y + 10, p.w, p.h - 10, 8);
     ctx.fill();
     ctx.stroke();
 
-    // Inner jade highlight
-    ctx.fillStyle = "rgba(126, 224, 186, 0.45)";
-    ctx.fillRect(x + 12, y + 3, p.width - 24, 4);
+    // Head / crown
+    ctx.fillStyle = "#e7e3d6";
+    ctx.beginPath();
+    ctx.arc(p.x, y + 10, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Eyes indicating facing direction
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#182622";
+    ctx.beginPath();
+    ctx.arc(p.x + p.facing * 4, y + 9, 2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
@@ -299,13 +453,13 @@
     for (const orb of state.orbs) {
       ctx.save();
       ctx.shadowBlur = 14;
-      ctx.shadowColor = orb.golden ? "rgba(217, 180, 102, 0.75)" : "rgba(126, 224, 186, 0.75)";
+      ctx.shadowColor = orb.golden ? "rgba(217, 180, 102, 0.8)" : "rgba(126, 224, 186, 0.8)";
       ctx.fillStyle = orb.golden ? "#d9b466" : "#7ee0ba";
       ctx.beginPath();
       ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
       ctx.beginPath();
       ctx.arc(orb.x - orb.r * 0.3, orb.y - orb.r * 0.3, orb.r * 0.28, 0, Math.PI * 2);
       ctx.fill();
@@ -320,14 +474,17 @@
       ctx.strokeStyle = rp.color;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.35, 0, 0, Math.PI * 2);
+      ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.38, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }
   }
 
   function render() {
-    drawBackground();
+    drawSkyAndMountains();
+    drawDecorativeStructures();
+    drawTerraceFloor();
+    drawStonePlatforms();
     drawPetals();
     drawRipples();
     drawOrbs();
@@ -347,10 +504,11 @@
   window.addEventListener("keydown", (e) => {
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
       state.keys.left = true;
-      state.pointerX = null;
     } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
       state.keys.right = true;
-      state.pointerX = null;
+    } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W" || e.key === " ") {
+      state.keys.jump = true;
+      if (state.mode === "playing") e.preventDefault();
     } else if (e.key === "p" || e.key === "P" || e.key === "Escape") {
       if (state.mode === "playing" || state.mode === "paused") {
         togglePause();
@@ -363,18 +521,9 @@
       state.keys.left = false;
     } else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
       state.keys.right = false;
+    } else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W" || e.key === " ") {
+      state.keys.jump = false;
     }
-  });
-
-  canvas.addEventListener("pointermove", (e) => {
-    if (state.mode !== "playing") return;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = W / rect.width;
-    state.pointerX = (e.clientX - rect.left) * scaleX;
-  });
-
-  canvas.addEventListener("pointerleave", () => {
-    state.pointerX = null;
   });
 
   startBtn.addEventListener("click", () => {
